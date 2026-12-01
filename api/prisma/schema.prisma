@@ -1,0 +1,113 @@
+generator client { provider = "prisma-client-js" }
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role { SUPER_ADMIN FULFILLMENT CONTENT }
+enum OrderStatus { PENDING CONFIRMED PROCESSING SHIPPED DELIVERED CANCELLED RETURNED }
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role
+  disabled     Boolean   @default(false)
+  totpSecret   String?
+  totpEnabled  Boolean   @default(false)
+  failed       Int       @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime  @default(now())
+  sessions     Session[]
+}
+model Session {
+  id        String   @id // sha256 of the cookie token
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+model Product {
+  id          String    @id @default(uuid())
+  slug        String    @unique
+  name        String
+  description String    @default("")
+  type        String
+  category    String
+  activity    String
+  fabric      String    @default("")
+  price       Int
+  compareAt   Int?
+  images      String[]
+  published   Boolean   @default(true)
+  publishAt   DateTime?
+  sold        Int       @default(0)
+  createdAt   DateTime  @default(now())
+  variants    Variant[]
+}
+model Variant {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size      String
+  color     String
+  hex       String
+  sku       String  @unique
+  stock     Int
+  @@unique([productId, size, color])
+}
+model Order {
+  id         String      @id @default(uuid())
+  number     String      @unique
+  email      String
+  name       String
+  phone      String?
+  address    String
+  city       String
+  payMethod  String
+  status     OrderStatus @default(PENDING)
+  subtotal   Int
+  discount   Int
+  shipping   Int
+  total      Int
+  couponCode String?
+  createdAt  DateTime    @default(now())
+  items      OrderItem[]
+  @@index([email])
+}
+model OrderItem {
+  id        String @id @default(uuid())
+  orderId   String
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId String
+  name      String
+  size      String
+  color     String
+  unitPrice Int
+  qty       Int
+}
+model Coupon {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  kind        String
+  value       Int
+  minSubtotal Int       @default(0)
+  maxUses     Int?
+  used        Int       @default(0)
+  active      Boolean   @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+}
+model Setting {
+  key   String @id
+  value String
+}
+model AuditLog {
+  id        String   @id @default(uuid())
+  actor     String
+  action    String
+  entity    String
+  detail    String   @default("")
+  createdAt DateTime @default(now())
+}
