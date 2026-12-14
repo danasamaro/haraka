@@ -1,0 +1,13 @@
+{
+  "name": "haraka",
+  "private": true,
+  "description": "Convenience scripts to run the API and the store together on your own computer.",
+  "scripts": {
+    "setup": "npm --prefix api install && npm --prefix web install",
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm --prefix api run dev\" \"npm --prefix web run dev\"",
+    "keygen": "npm --prefix api run keygen",
+    "migrate": "npm --prefix api run migrate:dev -- --name init",
+    "seed": "npm --prefix api run seed"
+  },
+  "devDependencies": { "concurrently": "^9.1.0" }
+}

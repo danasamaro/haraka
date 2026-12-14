@@ -1,0 +1,30 @@
+# The API as a Netlify Function: nothing "sleeps" like a free Render web service. Deploy this folder (api/) as its own Netlify site.
+[build]
+  command = "npx prisma generate"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["@prisma/client", ".prisma/client", "sharp"]
+  included_files = ["prisma/schema.prisma", "node_modules/.prisma/**", "node_modules/@prisma/client/**", "node_modules/@img/**", "node_modules/sharp/**"]
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/uploads/*"
+  to = "/.netlify/functions/api/uploads/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/healthz"
+  to = "/.netlify/functions/api/healthz"
+  status = 200
+  force = true

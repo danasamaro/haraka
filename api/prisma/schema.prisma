@@ -1,0 +1,209 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"] // "rhel..." = the AWS Lambda runtime used by Netlify Functions
+}
+
+datasource db {
+  provider = "postgresql"
+  url       = env("DATABASE_URL") // pooled connection (what the app uses)
+  directUrl = env("DIRECT_URL")   // direct connection (what migrations use)
+}
+
+enum Role {
+  SUPER_ADMIN
+  FULFILLMENT
+  CONTENT
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role
+  disabled     Boolean   @default(false)
+  totpSecret   String?
+  totpEnabled  Boolean   @default(false)
+  totpLastStep Int       @default(0) // last accepted 30s window, blocks code replay
+  failed       Int       @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime  @default(now())
+  sessions     Session[]
+}
+model Session {
+  id        String   @id // sha256 of the cookie token
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([userId])
+  @@index([expiresAt])
+}
+model Product {
+  id          String    @id @default(uuid())
+  slug        String    @unique
+  name        String
+  nameAr      String    @default("")
+  description String    @default("")
+  descriptionAr String  @default("")
+  type        String
+  category    String
+  activity    String
+  fabric      String    @default("")
+  fabricAr    String    @default("")
+  price       Int
+  compareAt   Int?
+  images      String[]
+  published   Boolean   @default(true)
+  publishAt   DateTime?
+  sold        Int       @default(0)
+  createdAt   DateTime  @default(now())
+  version     Int       @default(0) // bumped by every admin save (not by orders)
+  categoryId  String?
+  cat         Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  variants    Variant[]
+  @@index([categoryId])
+}
+
+// Admin-managed product categories (shoes, tops...). `art` picks the placeholder drawing, `sizes` are the size choices offered
+// when adding a product (comma separated: "S,M,L,XL" or "38,39,40,41,42,43").
+model Category {
+  id            String    @id @default(uuid())
+  slug          String    @unique
+  name          String
+  nameAr        String    @default("")
+  description   String    @default("")
+  descriptionAr String    @default("")
+  art           String    @default("tee")
+  sizes         String    @default("S,M,L,XL")
+  sort          Int       @default(0)
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  products      Product[]
+}
+
+// Colour palette: enter a colour once (EN + AR + shade), then just tap it when adding products.
+model Color {
+  id     String @id @default(uuid())
+  name   String
+  nameAr String @default("")
+  hex    String
+  sort   Int    @default(0)
+  @@unique([name])
+}
+model Variant {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  size      String
+  color     String
+  colorAr   String  @default("")
+  hex       String
+  sku       String  @unique
+  stock     Int
+  @@unique([productId, size, color])
+}
+model Order {
+  id         String      @id @default(uuid())
+  number     String      @unique
+  email      String
+  name       String
+  phone      String?
+  address    String
+  city       String
+  payMethod  String
+  status     OrderStatus @default(PENDING)
+  subtotal   Int
+  discount   Int
+  shipping   Int
+  total      Int
+  couponCode String?
+  zone      String   @default("") // delivery area name at the time of the order
+  createdAt  DateTime    @default(now())
+  version    Int         @default(0) // bumped on every change: a stale editor is refused instead of overwriting someone else's work
+  items      OrderItem[]
+  events     OrderEvent[]
+  @@index([email])
+}
+model OrderItem {
+  id        String @id @default(uuid())
+  orderId   String
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId String
+  name      String
+  size      String
+  color     String
+  unitPrice Int
+  qty       Int
+}
+model Coupon {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  kind        String
+  value       Int
+  minSubtotal Int       @default(0)
+  maxUses     Int?
+  used        Int       @default(0)
+  active      Boolean   @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+}
+model Setting {
+  key   String @id
+  value String
+}
+model AuditLog {
+  id        String   @id @default(uuid())
+  actor     String
+  action    String
+  entity    String
+  detail    String   @default("")
+  createdAt DateTime @default(now())
+}
+
+// Product photos (re-encoded WebP, max ~1400px wide). Stored here because serverless hosts have no permanent disk.
+model Image {
+  id        String   @id
+  data      Bytes
+  thumb     Bytes? // small copy for cards and lists
+  createdAt DateTime @default(now())
+}
+
+// Shared rate-limit counters (serverless functions do not share memory).
+model RateLimit {
+  key     String   @id
+  hits    Int
+  resetAt DateTime
+}
+
+// Delivery areas with their own fee. If none are active, the single shippingFee/freeShipping settings are used.
+model ShippingZone {
+  id        String  @id @default(uuid())
+  name      String
+  nameAr    String  @default("")
+  fee       Int // smallest currency unit
+  freeAbove Int? // order total (after discounts) from which delivery to this area is free; empty = never free
+  active    Boolean @default(true)
+  sort      Int     @default(0)
+}
+
+// What happened to an order and when (shown to the customer as a timeline). `note` is typed by staff, e.g. "With the courier".
+model OrderEvent {
+  id        String      @id @default(uuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String      @default("")
+  createdAt DateTime    @default(now())
+  @@index([orderId])
+}
