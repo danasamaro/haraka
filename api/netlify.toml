@@ -1,6 +1,7 @@
 # The API as a Netlify Function: nothing "sleeps" like a free Render web service. Deploy this folder (api/) as its own Netlify site.
 [build]
   command = "npx prisma generate"
+  publish = "public"
   functions = "netlify/functions"
 
 [build.environment]
