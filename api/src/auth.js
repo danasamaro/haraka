@@ -12,7 +12,8 @@ import { seal, open } from './crypto.js';
 
 authenticator.options = { window: 1 }; // tolerate 30s of clock drift either way
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
-const DUMMY = await bcrypt.hash('not-a-real-password', 12); // equalises timing for unknown emails
+let dummy;
+const getDummy = () => (dummy ??= bcrypt.hash('not-a-real-password', 12));
 const cookieOpts = { httpOnly: true, secure: prod, sameSite: 'strict', maxAge: TTL, path: '/' };
 
 export async function requireAuth(req, res, next) {
@@ -56,7 +57,7 @@ const LoginIn = z.object({ email: z.string().email().max(200), password: z.strin
 authRouter.post('/login', limiter, wrap(async (req, res) => {
   const b = parse(LoginIn, req.body);
   const u = await db.user.findUnique({ where: { email: b.email.toLowerCase() } });
-  const ok = await bcrypt.compare(b.password, u?.passwordHash ?? DUMMY);
+  const ok = await bcrypt.compare(b.password, u?.passwordHash ?? (await getDummy()));
   const now = new Date();
   const locked = !!(u?.lockedUntil && u.lockedUntil > now);
   const fail = async () => {
